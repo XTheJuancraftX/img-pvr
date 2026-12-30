@@ -98,7 +98,8 @@ EOF
 
    if [ ! -f "$BUILD/build.ninja" ]; then
       meson setup "$BUILD" --cross-file "$BUILD/cross.ini" \
-         -Dbuildtype=debugoptimized -Db_ndebug=true \
+         -Dbuildtype=release -Ddebug=true -Db_ndebug=true \
+         -Dc_args=-mtune=cortex-a53 -Dcpp_args=-mtune=cortex-a53 \
          -Dplatforms=android -Dplatform-sdk-version=29 -Dandroid-stub=true -Dandroid-strict=false \
          -Dgallium-drivers= -Dvulkan-drivers=imagination -Dimagination-srv=true \
          -Dmesa-clc=system -Dprecomp-compiler=system -Dllvm=disabled -Dzstd=disabled \
