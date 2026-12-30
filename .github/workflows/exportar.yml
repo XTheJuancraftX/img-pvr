@@ -1,0 +1,17 @@
+name: Exportar codigo del driver
+
+on: workflow_dispatch
+
+jobs:
+  exportar:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Empaquetar
+        run: zip -r codigo-driver.zip src/imagination src/vulkan/wsi src/vulkan/runtime android build.sh README.t220.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codigo-driver
+          path: codigo-driver.zip
