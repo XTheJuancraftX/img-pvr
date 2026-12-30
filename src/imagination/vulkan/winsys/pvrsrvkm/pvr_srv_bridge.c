@@ -2026,8 +2026,8 @@ void pvr_srv_rgx_destroy_hwrt_dataset(int fd, void *hwrt_dataset)
  * match 1.11 one for one (just without the doubled "ui32ui32" prefix 1.11
  * uses); proven against the kernel in probe/abi_check_ddk113.c. */
 #if PVR_SRV_DDK_VERSION == 113
-/* From the TCL 408's libsrv_um.so: the kernel finds the PMR from the device
- * address, so there is no PMR handle or offset.
+/* From the TCL 408's libsrv_um.so: takes the handle of the free list's
+ * RESERVERANGE2 reservation instead of an address, PMR and offset.
  */
 #define DDK113_RGXTA3D_CREATEFREELIST2 16U
 
@@ -2039,7 +2039,7 @@ struct ddk113_in_rgxcreatefreelist2 {
    uint32_t ui32GrowParamThreshold;
    uint64_t hsGlobalFreeList;
    uint32_t bbFreeListCheck;
-   uint64_t spsFreeListDevVAddr;
+   uint64_t hsFreeListReservation;
 } __attribute__((packed));
 #endif
 
@@ -2054,6 +2054,7 @@ VkResult pvr_srv_rgx_create_free_list(int fd,
                                       pvr_dev_addr_t free_list_dev_addr,
                                       void *free_list_pmr,
                                       uint64_t pmr_offset,
+                                      void *free_list_reservation,
                                       void **const cleanup_cookie_out)
 {
 #if PVR_SRV_DDK_VERSION == 113
@@ -2073,27 +2074,31 @@ VkResult pvr_srv_rgx_create_free_list(int fd,
       .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
    };
 
-   struct ddk113_in_rgxcreatefreelist2 in2 = {
-      .hMemCtxPrivData = in.hMemCtxPrivData,
-      .ui32MaxFLPages = max_free_list_pages,
-      .ui32InitFLPages = init_free_list_pages,
-      .ui32GrowFLPages = grow_free_list_pages,
-      .ui32GrowParamThreshold = grow_param_threshold,
-      .hsGlobalFreeList = in.hsGlobalFreeList,
-      .bbFreeListCheck = free_list_check,
-      .spsFreeListDevVAddr = free_list_dev_addr.addr + pmr_offset,
-   };
+   int result;
 
-   int result = CALL(fd,
-                     PVR_SRV_BRIDGE_RGXTA3D,
-                     DDK113_RGXTA3D_CREATEFREELIST2,
-                     &in2,
-                     &out);
-   if (result || out.eError != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVR-ERR: freelist2 error=%u, probando la anterior\n",
-              (unsigned)out.eError);
-      out.eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED;
+   if (free_list_reservation) {
+      struct ddk113_in_rgxcreatefreelist2 in2 = {
+         .hMemCtxPrivData = in.hMemCtxPrivData,
+         .ui32MaxFLPages = max_free_list_pages,
+         .ui32InitFLPages = init_free_list_pages,
+         .ui32GrowFLPages = grow_free_list_pages,
+         .ui32GrowParamThreshold = grow_param_threshold,
+         .hsGlobalFreeList = in.hsGlobalFreeList,
+         .bbFreeListCheck = free_list_check,
+         .hsFreeListReservation = h64(free_list_reservation),
+      };
+
+      result = CALL(fd,
+                    PVR_SRV_BRIDGE_RGXTA3D,
+                    DDK113_RGXTA3D_CREATEFREELIST2,
+                    &in2,
+                    &out);
+      if (result || out.eError != PVR_SRV_OK) {
+         fprintf(stderr,
+                 "PVR-ERR: freelist2 error=%u\n",
+                 (unsigned)out.eError);
+      }
+   } else {
       result = CALL(fd,
                     PVR_SRV_BRIDGE_RGXTA3D,
                     PVR_SRV_FN_RGXTA3D_CREATEFREELIST,

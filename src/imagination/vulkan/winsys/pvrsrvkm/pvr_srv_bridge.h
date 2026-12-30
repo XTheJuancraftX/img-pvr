@@ -1106,6 +1106,7 @@ VkResult pvr_srv_rgx_create_free_list(int fd,
                                       pvr_dev_addr_t free_list_dev_addr,
                                       void *free_list_pmr,
                                       uint64_t pmr_offset,
+                                      void *free_list_reservation,
                                       void **const cleanup_cookie_out);
 
 void pvr_srv_rgx_destroy_free_list(int fd, void *cleanup_cookie);
