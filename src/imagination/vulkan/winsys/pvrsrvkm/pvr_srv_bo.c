@@ -393,14 +393,10 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
       goto err_vk_free_srv_vma;
    }
 
-   /* Reserve the virtual range in the MMU and create a mapping structure */
-   result = pvr_srv_int_reserve_addr(ws->render_fd,
-                                     srv_heap->server_heap,
-                                     carveout_dev_addr,
-                                     size,
-                                     &srv_vma->reservation);
-   if (result != VK_SUCCESS)
-      goto err_vk_free_srv_vma;
+   /* The MMU range is reserved in pvr_srv_winsys_vma_map(). */
+   srv_vma->reservation = NULL;
+   srv_vma->reserved2 = false;
+   srv_vma->mapped_pmr2 = false;
 
    srv_vma->base.dev_addr = carveout_dev_addr;
    srv_vma->base.bo = NULL;
@@ -443,21 +439,14 @@ VkResult pvr_srv_winsys_heap_alloc(struct pvr_winsys_heap *heap,
    if (result != VK_SUCCESS)
       goto err_pvr_srv_free_vma;
 
-   /* Reserve the virtual range in the MMU and create a mapping structure. */
-   result = pvr_srv_int_reserve_addr(srv_ws->base.render_fd,
-                                     srv_heap->server_heap,
-                                     srv_vma->base.dev_addr,
-                                     srv_vma->base.size,
-                                     &srv_vma->reservation);
-   if (result != VK_SUCCESS)
-      goto err_pvr_srv_free_allocation;
+   /* The MMU range is reserved in pvr_srv_winsys_vma_map(). */
+   srv_vma->reservation = NULL;
+   srv_vma->reserved2 = false;
+   srv_vma->mapped_pmr2 = false;
 
    *vma_out = &srv_vma->base;
 
    return VK_SUCCESS;
-
-err_pvr_srv_free_allocation:
-   pvr_winsys_helper_heap_free(&srv_vma->base);
 
 err_pvr_srv_free_vma:
    vk_free(srv_ws->base.alloc, srv_vma);
@@ -474,9 +463,6 @@ void pvr_srv_winsys_heap_free(struct pvr_winsys_vma *vma)
    /* A vma with an existing device mapping should not be freed. */
    assert(!vma->bo);
 
-   /* Remove mapping handle and underlying reservation. */
-   pvr_srv_int_unreserve_addr(srv_ws->base.render_fd, srv_vma->reservation);
-
    /* Check if we are dealing with carveout address range. */
    if (vma->dev_addr.addr <
        (vma->heap->base_addr.addr + vma->heap->static_data_carveout_size)) {
@@ -488,6 +474,21 @@ void pvr_srv_winsys_heap_free(struct pvr_winsys_vma *vma)
    }
 
    vk_free(srv_ws->base.alloc, srv_vma);
+}
+
+static void pvr_srv_vma_unreserve(struct pvr_srv_winsys *srv_ws,
+                                  struct pvr_srv_winsys_vma *srv_vma)
+{
+   if (srv_vma->reserved2) {
+      pvr_srv_int_unreserve_addr2(srv_ws->base.render_fd,
+                                  srv_vma->reservation);
+   } else {
+      pvr_srv_int_unreserve_addr(srv_ws->base.render_fd, srv_vma->reservation);
+   }
+
+   srv_vma->reservation = NULL;
+   srv_vma->reserved2 = false;
+   srv_vma->mapped_pmr2 = false;
 }
 
 /* * We assume the vma has been allocated with extra space to accommodate the
@@ -514,15 +515,56 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
    /* Address should not be mapped already */
    assert(!vma->bo);
 
-   if (srv_bo->is_display_buffer) {
-      struct pvr_srv_winsys_heap *srv_heap = to_pvr_srv_winsys_heap(vma->heap);
+   struct pvr_srv_winsys_heap *srv_heap = to_pvr_srv_winsys_heap(vma->heap);
+   const uint32_t phys_page_offset = (offset - virt_offset) >>
+                                     srv_ws->base.log2_page_size;
+   const uint32_t phys_page_count = aligned_virt_size >>
+                                    srv_ws->base.log2_page_size;
+   const bool whole_pmr = offset == 0 && aligned_virt_size == bo->size;
 
+   if (srv_bo->is_display_buffer) {
       /* In case of display buffers, we only support to map whole PMR */
       if (offset != 0 || bo->size != ALIGN_POT(size, srv_ws->base.page_size) ||
           vma->size != bo->size) {
          return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
       }
+   } else {
+      /* Check if bo and vma can accommodate the given size and offset */
+      if (ALIGN_POT(offset + size, vma->heap->page_size) > bo->size ||
+          aligned_virt_size > vma->size) {
+         return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
+      }
+   }
 
+   /* MAPPMR wants a reservation exactly as large as the PMR. */
+   const uint64_t reserve_size = whole_pmr ? bo->size : vma->size;
+
+   result = pvr_srv_int_reserve_addr2(srv_ws->base.render_fd,
+                                      srv_heap->server_heap,
+                                      vma->dev_addr,
+                                      reserve_size,
+                                      srv_flags,
+                                      &srv_vma->reservation);
+   srv_vma->reserved2 = result == VK_SUCCESS;
+
+   if (!srv_vma->reserved2) {
+      result = pvr_srv_int_reserve_addr(srv_ws->base.render_fd,
+                                        srv_heap->server_heap,
+                                        vma->dev_addr,
+                                        reserve_size,
+                                        &srv_vma->reservation);
+      if (result != VK_SUCCESS)
+         return result;
+   }
+
+   srv_vma->mapped_pmr2 = srv_vma->reserved2 && whole_pmr;
+
+   if (srv_vma->mapped_pmr2) {
+      result = pvr_srv_int_map_pmr2(srv_ws->base.render_fd,
+                                    srv_heap->server_heap,
+                                    srv_vma->reservation,
+                                    srv_bo->pmr);
+   } else if (srv_bo->is_display_buffer) {
       /* Map the requested pmr */
       result = pvr_srv_int_map_pmr(srv_ws->base.render_fd,
                                    srv_heap->server_heap,
@@ -530,19 +572,7 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
                                    srv_bo->pmr,
                                    srv_flags,
                                    &srv_vma->mapping);
-
    } else {
-      const uint32_t phys_page_offset = (offset - virt_offset) >>
-                                        srv_ws->base.log2_page_size;
-      const uint32_t phys_page_count = aligned_virt_size >>
-                                       srv_ws->base.log2_page_size;
-
-      /* Check if bo and vma can accommodate the given size and offset */
-      if (ALIGN_POT(offset + size, vma->heap->page_size) > bo->size ||
-          aligned_virt_size > vma->size) {
-         return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
-      }
-
       /* Map the requested pages */
       result = pvr_srv_int_map_pages(srv_ws->base.render_fd,
                                      srv_vma->reservation,
@@ -553,8 +583,10 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
                                      vma->dev_addr);
    }
 
-   if (result != VK_SUCCESS)
+   if (result != VK_SUCCESS) {
+      pvr_srv_vma_unreserve(srv_ws, srv_vma);
       return result;
+   }
 
    buffer_acquire(srv_bo);
 
@@ -579,7 +611,9 @@ void pvr_srv_winsys_vma_unmap(struct pvr_winsys_vma *vma)
 
    srv_bo = to_pvr_srv_winsys_bo(vma->bo);
 
-   if (srv_bo->is_display_buffer) {
+   if (srv_vma->mapped_pmr2) {
+      pvr_srv_int_unmap_pmr2(srv_ws->base.render_fd, srv_vma->reservation);
+   } else if (srv_bo->is_display_buffer) {
       /* Unmap the requested pmr */
       pvr_srv_int_unmap_pmr(srv_ws->base.render_fd, srv_vma->mapping);
    } else {
@@ -589,6 +623,8 @@ void pvr_srv_winsys_vma_unmap(struct pvr_winsys_vma *vma)
                               vma->dev_addr,
                               vma->mapped_size >> srv_ws->base.log2_page_size);
    }
+
+   pvr_srv_vma_unreserve(srv_ws, srv_vma);
 
    buffer_release(srv_bo);
 

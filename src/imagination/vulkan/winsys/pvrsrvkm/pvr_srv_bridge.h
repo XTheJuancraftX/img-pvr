@@ -937,6 +937,22 @@ VkResult pvr_srv_int_reserve_addr(int fd,
                                   void **const reservation_out);
 void pvr_srv_int_unreserve_addr(int fd, void *reservation);
 
+/* DDK 1.13 "2" variants. reserve_addr2 returns an error (with no VkError
+ * logged) when unavailable, so the caller can fall back to the old calls.
+ */
+VkResult pvr_srv_int_reserve_addr2(int fd,
+                                   void *server_heap,
+                                   pvr_dev_addr_t addr,
+                                   uint64_t size,
+                                   uint64_t flags,
+                                   void **const reservation_out);
+void pvr_srv_int_unreserve_addr2(int fd, void *reservation);
+VkResult pvr_srv_int_map_pmr2(int fd,
+                              void *server_heap,
+                              void *reservation,
+                              void *pmr);
+void pvr_srv_int_unmap_pmr2(int fd, void *reservation);
+
 VkResult pvr_srv_alloc_pmr(int fd,
                            uint64_t size,
                            uint64_t block_size,

@@ -188,6 +188,12 @@ static int pvr_srv_bridge_call(int fd,
       _result;                                                          \
    })
 
+#if PVR_SRV_DDK_VERSION == 113
+#define PVR_SRV_EMPTY_IN_SIZE(in) 0U
+#else
+#define PVR_SRV_EMPTY_IN_SIZE(in) sizeof(in)
+#endif
+
 /* 1.11 has no services init command on the DRM node: a connection is all it takes. */
 VkResult pvr_srv_init_module(int fd, enum pvr_srvkm_module_type module)
 {
@@ -258,11 +264,13 @@ void pvr_srv_connection_destroy(int fd)
    pvr_srv_in_disconnect in = { 0 };
    pvr_srv_out_disconnect out = { .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED };
 
-   int result = CALL(fd,
-                     PVR_SRV_BRIDGE_SRVCORE,
-                     PVR_SRV_FN_SRVCORE_DISCONNECT,
-                     &in,
-                     &out);
+   int result = pvr_srv_bridge_call(fd,
+                                    PVR_SRV_BRIDGE_SRVCORE,
+                                    PVR_SRV_FN_SRVCORE_DISCONNECT,
+                                    &in,
+                                    PVR_SRV_EMPTY_IN_SIZE(in),
+                                    &out,
+                                    sizeof(out));
    if (result || out.eError != PVR_SRV_OK)
       vk_bridge_err(VK_ERROR_UNKNOWN, "PVR_SRV_BRIDGE_SRVCORE_DISCONNECT", out);
 }
@@ -292,11 +300,13 @@ VkResult pvr_srv_alloc_sync_primitive_block(int fd,
       .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
    };
 
-   int result = CALL(fd,
-                     PVR_SRV_BRIDGE_SYNC,
-                     PVR_SRV_FN_SYNC_ALLOCSYNCPRIMITIVEBLOCK,
-                     &in,
-                     &out);
+   int result = pvr_srv_bridge_call(fd,
+                                    PVR_SRV_BRIDGE_SYNC,
+                                    PVR_SRV_FN_SYNC_ALLOCSYNCPRIMITIVEBLOCK,
+                                    &in,
+                                    PVR_SRV_EMPTY_IN_SIZE(in),
+                                    &out,
+                                    sizeof(out));
    if (result || out.eError != PVR_SRV_OK) {
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_SYNC_ALLOCSYNCPRIMITIVEBLOCK",
@@ -637,6 +647,139 @@ void pvr_srv_free_pmr(int fd, void *pmr)
    if (result || out.eError != PVR_SRV_OK)
       vk_bridge_err(VK_ERROR_UNKNOWN, "PVR_SRV_BRIDGE_MM_PMRUNREFUNLOCKPMR", out);
 }
+
+#if PVR_SRV_DDK_VERSION == 113
+/* Function numbers and payloads taken from the TCL 408's libsrv_um.so, which
+ * tries these first and only falls back to 21/19/22/20 when they fail.
+ */
+#define DDK113_MM_RESERVERANGE2 42U
+#define DDK113_MM_UNRESERVERANGE2 43U
+#define DDK113_MM_MAPPMR2 44U
+#define DDK113_MM_UNMAPPMR2 45U
+#define DDK113_MM_RESERVE2_FLAGS_MASK 0x0f16bf33U
+
+struct ddk113_in_reserverange2 {
+   uint64_t hDevmemServerHeap;
+   uint64_t sAddress;
+   uint64_t uiLength;
+   uint32_t uiFlags;
+} __attribute__((packed));
+
+struct ddk113_in_mappmr2 {
+   uint64_t hDevmemServerHeap;
+   uint64_t hReservation;
+   uint64_t hPMR;
+} __attribute__((packed));
+
+VkResult pvr_srv_int_reserve_addr2(int fd,
+                                   void *server_heap,
+                                   pvr_dev_addr_t addr,
+                                   uint64_t size,
+                                   uint64_t flags,
+                                   void **const reservation_out)
+{
+   struct ddk113_in_reserverange2 in = {
+      .hDevmemServerHeap = h64(server_heap),
+      .sAddress = addr.addr,
+      .uiLength = size,
+      .uiFlags = (uint32_t)flags & DDK113_MM_RESERVE2_FLAGS_MASK,
+   };
+   pvr_srv_out_devmemintreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result =
+      CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_RESERVERANGE2, &in, &out);
+   if (result || out.eError != PVR_SRV_OK) {
+      fprintf(stderr,
+              "PVR-ERR: reserva2 addr=0x%llx size=0x%llx flags=0x%x error=%u\n",
+              (unsigned long long)addr.addr,
+              (unsigned long long)size,
+              in.uiFlags,
+              (unsigned)out.eError);
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+   }
+
+   *reservation_out = h_ptr(out.hReservation);
+
+   return VK_SUCCESS;
+}
+
+void pvr_srv_int_unreserve_addr2(int fd, void *reservation)
+{
+   pvr_srv_in_devmemintunreserverange in = { .hReservation = h64(reservation) };
+   pvr_srv_out_devmemintunreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result =
+      CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_UNRESERVERANGE2, &in, &out);
+   if (result || out.eError != PVR_SRV_OK)
+      vk_bridge_err(VK_ERROR_UNKNOWN, "DEVMEMINTUNRESERVERANGE2", out);
+}
+
+VkResult pvr_srv_int_map_pmr2(int fd,
+                              void *server_heap,
+                              void *reservation,
+                              void *pmr)
+{
+   struct ddk113_in_mappmr2 in = {
+      .hDevmemServerHeap = h64(server_heap),
+      .hReservation = h64(reservation),
+      .hPMR = h64(pmr),
+   };
+   pvr_srv_out_devmemintunreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result = CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_MAPPMR2, &in, &out);
+   if (result || out.eError != PVR_SRV_OK) {
+      return vk_bridge_err(VK_ERROR_MEMORY_MAP_FAILED,
+                           "DEVMEMINTMAPPMR2",
+                           out);
+   }
+
+   return VK_SUCCESS;
+}
+
+void pvr_srv_int_unmap_pmr2(int fd, void *reservation)
+{
+   pvr_srv_in_devmemintunreserverange in = { .hReservation = h64(reservation) };
+   pvr_srv_out_devmemintunreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result = CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_UNMAPPMR2, &in, &out);
+   if (result || out.eError != PVR_SRV_OK)
+      vk_bridge_err(VK_ERROR_UNKNOWN, "DEVMEMINTUNMAPPMR2", out);
+}
+#else
+VkResult pvr_srv_int_reserve_addr2(int fd,
+                                   void *server_heap,
+                                   pvr_dev_addr_t addr,
+                                   uint64_t size,
+                                   uint64_t flags,
+                                   void **const reservation_out)
+{
+   return VK_ERROR_FEATURE_NOT_PRESENT;
+}
+
+void pvr_srv_int_unreserve_addr2(int fd, void *reservation)
+{
+}
+
+VkResult pvr_srv_int_map_pmr2(int fd,
+                              void *server_heap,
+                              void *reservation,
+                              void *pmr)
+{
+   return VK_ERROR_FEATURE_NOT_PRESENT;
+}
+
+void pvr_srv_int_unmap_pmr2(int fd, void *reservation)
+{
+}
+#endif
 
 VkResult pvr_srv_int_map_pages(int fd,
                                void *reservation,

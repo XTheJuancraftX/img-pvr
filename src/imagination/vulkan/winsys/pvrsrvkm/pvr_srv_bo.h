@@ -206,6 +206,12 @@ struct pvr_srv_winsys_vma {
 
    /* Required when mapping whole PMR, used for display buffers mapping. */
    void *mapping;
+
+   /* The device range is reserved at map time: RESERVERANGE2 needs the flags
+    * of the buffer. reserved2/mapped_pmr2 record which calls were used.
+    */
+   bool reserved2;
+   bool mapped_pmr2;
 };
 
 /*******************************************
