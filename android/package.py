@@ -69,8 +69,8 @@ def main():
 
     meta = {
         'schemaVersion': 1,
-        'name': 'PowerVR Rogue (DDK 1.11) (Mesa %s%s)' % (mesa_version, ' ' + commit if commit else ''),
-        'description': 'Mesa PowerVR Vulkan for Rogue GPUs on the DDK 1.11 kernel driver, %s.' % bits,
+        'name': 'PowerVR Rogue (DDK 1.13) (Mesa %s%s)' % (mesa_version, ' ' + commit if commit else ''),
+        'description': 'Mesa PowerVR Vulkan for Rogue GPUs on the DDK 1.13 kernel driver, %s.' % bits,
         'author': 'JimVulkan',
         'packageVersion': '1',
         'vendor': 'Mesa',
