@@ -1,0 +1,34 @@
+name: Compilar img-pvr DDK 1.13 (Android arm64)
+
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 21
+          sudo apt-get install -y ninja-build pkg-config flex bison llvm-21-dev libclang-21-dev \
+            clang-21 libclc-21-dev libllvmspirvlib-21-dev
+          python3 -m pip install --break-system-packages meson mako packaging pyyaml
+          echo "/usr/lib/llvm-21/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Compilar
+        run: ARCHES=arm64 sh ./build.sh "$ANDROID_NDK_LATEST_HOME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: img-pvr-ddk113-arm64
+          path: dist/*.zip
+
+      - name: Registro de Meson si falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: meson-logs
+          path: build-*/meson-logs/
