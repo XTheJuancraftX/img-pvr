@@ -128,7 +128,7 @@ __vk_log_impl(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 
    char *message_idname = ralloc_asprintf(NULL, "%s:%d", file, line);
 
-   const bool do_log = MESA_VK_LOG ||
+   const bool do_log = true || MESA_VK_LOG ||
                        (instance && instance->enable_debug_logging);
 
    if (do_log) {
