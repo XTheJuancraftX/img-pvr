@@ -67,12 +67,10 @@
 #include "pvr_env.h"
 
 #define vk_bridge_err(vk_err, bridge_func, bridge_ret)  \
-   vk_errorf(NULL,                                      \
-             vk_err,                                    \
-             "%s failed, PVR_SRV_ERROR: %u, Errno: %s", \
-             bridge_func,                               \
-             (bridge_ret).eError,                       \
-             strerror(errno))
+   (fprintf(stderr, "PVR-ERR: %s error=%u errno=%s\n",  \
+            bridge_func, (unsigned)(bridge_ret).eError, \
+            strerror(errno)),                           \
+    vk_errorf(NULL, vk_err, "%s failed", bridge_func))
 
 /* A kernel handle as Mesa keeps it. Handles are small, but on a 32-bit client one that does
  * not fit would be silently cut, so say it once. */
@@ -540,6 +538,8 @@ VkResult pvr_srv_int_reserve_addr(int fd,
                      &in,
                      &out);
    if (result || out.eError != PVR_SRV_OK) {
+      fprintf(stderr, "PVR-ERR: reserva addr=0x%llx size=0x%llx\n",
+              (unsigned long long)addr.addr, (unsigned long long)size);
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_MM_DEVMEMINTRESERVERANGE",
                            out);
