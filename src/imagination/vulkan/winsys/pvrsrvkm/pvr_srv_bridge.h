@@ -953,6 +953,21 @@ VkResult pvr_srv_int_map_pmr2(int fd,
                               void *pmr);
 void pvr_srv_int_unmap_pmr2(int fd, void *reservation);
 
+/* DevmemX: maps any page range of a PMR. */
+VkResult pvr_srv_int_xreserve_addr(int fd,
+                                   void *server_heap,
+                                   pvr_dev_addr_t addr,
+                                   uint64_t size,
+                                   void **const reservation_out);
+void pvr_srv_int_xunreserve_addr(int fd, void *reservation);
+VkResult pvr_srv_int_xmap_pages(int fd,
+                                void *reservation,
+                                void *pmr,
+                                uint32_t page_count,
+                                uint32_t phys_page_offset,
+                                uint64_t flags);
+void pvr_srv_int_xunmap_pages(int fd, void *reservation, uint32_t page_count);
+
 VkResult pvr_srv_alloc_pmr(int fd,
                            uint64_t size,
                            uint64_t block_size,

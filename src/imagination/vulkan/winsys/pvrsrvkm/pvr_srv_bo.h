@@ -212,6 +212,8 @@ struct pvr_srv_winsys_vma {
     */
    bool reserved2;
    bool mapped_pmr2;
+   /* Partial PMR mapping, done with the DevmemX calls. */
+   bool reservedx;
 };
 
 /*******************************************

@@ -753,7 +753,148 @@ void pvr_srv_int_unmap_pmr2(int fd, void *reservation)
    if (result || out.eError != PVR_SRV_OK)
       vk_bridge_err(VK_ERROR_UNKNOWN, "DEVMEMINTUNMAPPMR2", out);
 }
+
+/* DevmemX, also as used by the TCL 408's libsrv_um.so. */
+#define DDK113_MM_XRESERVERANGE 37U
+#define DDK113_MM_XUNRESERVERANGE 38U
+#define DDK113_MM_XMAPPAGES 39U
+#define DDK113_MM_XUNMAPPAGES 40U
+/* The only map flags DevmemX accepts: GPU permissions and cache mode. */
+#define DDK113_MM_XMAP_FLAGS_MASK 0x0000070fU
+
+struct ddk113_in_xmappages {
+   uint64_t hReservation;
+   uint64_t hPMR;
+   uint32_t ui32PageCount;
+   uint32_t ui32PhysPageOffset;
+   uint32_t uiFlags;
+   uint32_t ui32VirtPageOffset;
+} __attribute__((packed));
+
+struct ddk113_in_xunmappages {
+   uint64_t hReservation;
+   uint32_t ui32VirtPageOffset;
+   uint32_t ui32PageCount;
+} __attribute__((packed));
+
+VkResult pvr_srv_int_xreserve_addr(int fd,
+                                   void *server_heap,
+                                   pvr_dev_addr_t addr,
+                                   uint64_t size,
+                                   void **const reservation_out)
+{
+   pvr_srv_in_devmemintreserverange in = {
+      .hDevmemServerHeap = h64(server_heap),
+      .sAddress = addr.addr,
+      .uiLength = size,
+   };
+   pvr_srv_out_devmemintreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result =
+      CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_XRESERVERANGE, &in, &out);
+   if (result || out.eError != PVR_SRV_OK) {
+      return vk_bridge_err(VK_ERROR_MEMORY_MAP_FAILED,
+                           "DEVMEMXINTRESERVERANGE",
+                           out);
+   }
+
+   *reservation_out = h_ptr(out.hReservation);
+
+   return VK_SUCCESS;
+}
+
+void pvr_srv_int_xunreserve_addr(int fd, void *reservation)
+{
+   pvr_srv_in_devmemintunreserverange in = { .hReservation = h64(reservation) };
+   pvr_srv_out_devmemintunreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result =
+      CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_XUNRESERVERANGE, &in, &out);
+   if (result || out.eError != PVR_SRV_OK)
+      vk_bridge_err(VK_ERROR_UNKNOWN, "DEVMEMXINTUNRESERVERANGE", out);
+}
+
+VkResult pvr_srv_int_xmap_pages(int fd,
+                                void *reservation,
+                                void *pmr,
+                                uint32_t page_count,
+                                uint32_t phys_page_offset,
+                                uint64_t flags)
+{
+   struct ddk113_in_xmappages in = {
+      .hReservation = h64(reservation),
+      .hPMR = h64(pmr),
+      .ui32PageCount = page_count,
+      .ui32PhysPageOffset = phys_page_offset,
+      .uiFlags = (uint32_t)flags & DDK113_MM_XMAP_FLAGS_MASK,
+      .ui32VirtPageOffset = 0,
+   };
+   pvr_srv_out_devmemintunreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result = CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_XMAPPAGES, &in, &out);
+   if (result || out.eError != PVR_SRV_OK) {
+      fprintf(stderr,
+              "PVR-ERR: xmap pages=%u offset=%u flags=0x%x\n",
+              page_count,
+              phys_page_offset,
+              in.uiFlags);
+      return vk_bridge_err(VK_ERROR_MEMORY_MAP_FAILED,
+                           "DEVMEMXINTMAPPAGES",
+                           out);
+   }
+
+   return VK_SUCCESS;
+}
+
+void pvr_srv_int_xunmap_pages(int fd, void *reservation, uint32_t page_count)
+{
+   struct ddk113_in_xunmappages in = {
+      .hReservation = h64(reservation),
+      .ui32VirtPageOffset = 0,
+      .ui32PageCount = page_count,
+   };
+   pvr_srv_out_devmemintunreserverange out = {
+      .eError = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
+   };
+
+   int result = CALL(fd, PVR_SRV_BRIDGE_MM, DDK113_MM_XUNMAPPAGES, &in, &out);
+   if (result || out.eError != PVR_SRV_OK)
+      vk_bridge_err(VK_ERROR_UNKNOWN, "DEVMEMXINTUNMAPPAGES", out);
+}
 #else
+VkResult pvr_srv_int_xreserve_addr(int fd,
+                                   void *server_heap,
+                                   pvr_dev_addr_t addr,
+                                   uint64_t size,
+                                   void **const reservation_out)
+{
+   return VK_ERROR_FEATURE_NOT_PRESENT;
+}
+
+void pvr_srv_int_xunreserve_addr(int fd, void *reservation)
+{
+}
+
+VkResult pvr_srv_int_xmap_pages(int fd,
+                                void *reservation,
+                                void *pmr,
+                                uint32_t page_count,
+                                uint32_t phys_page_offset,
+                                uint64_t flags)
+{
+   return VK_ERROR_FEATURE_NOT_PRESENT;
+}
+
+void pvr_srv_int_xunmap_pages(int fd, void *reservation, uint32_t page_count)
+{
+}
+
 VkResult pvr_srv_int_reserve_addr2(int fd,
                                    void *server_heap,
                                    pvr_dev_addr_t addr,
