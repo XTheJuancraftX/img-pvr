@@ -44,7 +44,7 @@ struct pvr_render_target;
 struct pvr_rt_cache_entry;
 
 /* Render targets nobody uses that the device keeps for later renders. */
-#define PVR_RT_CACHE_MAX_IDLE 32U
+#define PVR_RT_CACHE_MAX_IDLE 128U
 
 /* Control stream BOs (PVR_CMD_BUFFER_CSB_BO_SIZE) that the device keeps. */
 #define PVR_CSB_BO_CACHE_MAX 128U

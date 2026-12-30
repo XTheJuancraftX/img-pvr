@@ -962,6 +962,9 @@ void pvr_render_targets_fini(struct pvr_render_target *render_targets,
    }
 }
 
+/* Temporary counters, printed to stderr. Protected by rt_cache_mtx. */
+static uint32_t pvr_rt_gets, pvr_rt_misses, pvr_rt_evictions;
+
 /* Destroys the least recently used idle entries until max_idle are left. Returns whether it
  * destroyed any.
  */
@@ -986,6 +989,7 @@ static bool pvr_rt_cache_trim_locked(struct pvr_device *device,
       device->rt_cache_idle--;
       pvr_render_targets_fini(&entry->render_target, 1);
       vk_free(&device->vk.alloc, entry);
+      pvr_rt_evictions++;
       trimmed = true;
    }
 
@@ -1049,6 +1053,19 @@ struct pvr_rt_cache_entry *pvr_rt_cache_get(struct pvr_device *device,
       found->height = height;
       found->layers = layers;
       found->sample_count = sample_count;
+
+      if (++pvr_rt_misses <= 300) {
+         fprintf(stderr,
+                 "PVRRT miss %ux%u layers=%u samples=%u\n",
+                 width, height, layers, sample_count);
+      }
+   }
+
+   if (++pvr_rt_gets % 1000 == 0) {
+      fprintf(stderr,
+              "PVRRT gets=%u misses=%u evictions=%u idle=%u\n",
+              pvr_rt_gets, pvr_rt_misses, pvr_rt_evictions,
+              device->rt_cache_idle);
    }
 
    found->users++;
