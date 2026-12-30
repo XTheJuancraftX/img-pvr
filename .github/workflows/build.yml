@@ -12,7 +12,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config flex bison llvm-18-dev libclang-18-dev \
-            clang-18 libclc-18-dev libllvmspirvlib-18-dev
+                 clang-18 libclc-18-dev libllvmspirvlib-18-dev spirv-tools glslang-tools
           python3 -m pip install --break-system-packages meson mako packaging pyyaml
           echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
