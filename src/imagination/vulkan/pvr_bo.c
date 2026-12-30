@@ -39,6 +39,7 @@
 
 #include "hwdef/rogue_hw_utils.h"
 #include "pvr_bo.h"
+#include "util/os_time.h"
 #include "pvr_env.h"
 #include "pvr_debug.h"
 #include "pvr_device.h"
@@ -323,6 +324,39 @@ static inline void pvr_bo_free_bo(const struct pvr_device *const device,
    vk_free(&device->vk.alloc, ptr);
 }
 
+/* Temporary profiling: who allocates BOs and how long it takes. */
+static void pvr_bo_stats_add(void *caller, uint64_t size, int64_t ns)
+{
+   static simple_mtx_t mtx = SIMPLE_MTX_INITIALIZER;
+   static struct { void *caller; uint32_t n; uint64_t bytes; int64_t ns; } t[32];
+   static uint32_t total;
+
+   simple_mtx_lock(&mtx);
+   for (uint32_t i = 0; i < 32; i++) {
+      if (t[i].caller && t[i].caller != caller)
+         continue;
+      t[i].caller = caller;
+      t[i].n++;
+      t[i].bytes += size;
+      t[i].ns += ns;
+      break;
+   }
+
+   if (++total % 1000 == 0) {
+      fprintf(stderr, "PVRSTATS total=%u\n", total);
+      for (uint32_t i = 0; i < 32 && t[i].caller; i++) {
+         Dl_info info = { 0 };
+         unsigned long off = 0;
+         if (dladdr(t[i].caller, &info))
+            off = (char *)t[i].caller - (char *)info.dli_fbase;
+         fprintf(stderr, "PVRSTATS off=0x%lx n=%u kb=%llu ms=%lld\n",
+                 off, t[i].n, (unsigned long long)(t[i].bytes >> 10),
+                 (long long)(t[i].ns / 1000000));
+      }
+   }
+   simple_mtx_unlock(&mtx);
+}
+
 /**
  * \brief Helper interface to allocate a GPU buffer and map it to both host and
  * device virtual memory. Host mapping is conditional and is controlled by
@@ -349,6 +383,7 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
 {
    struct pvr_bo *pvr_bo;
    VkResult result;
+   const int64_t start_ns = os_time_get_nano();
 
    if (pvr_env_once("PVR_SRV_TRACE_ALLOC_CALLER")) {
       Dl_info info;
@@ -398,6 +433,8 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
 
    pvr_bo_store_insert(device->bo_store, pvr_bo);
    *pvr_bo_out = pvr_bo;
+   pvr_bo_stats_add(__builtin_return_address(0), size,
+                    os_time_get_nano() - start_ns);
 
    return VK_SUCCESS;
 
