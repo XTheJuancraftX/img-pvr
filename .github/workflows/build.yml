@@ -24,3 +24,9 @@ jobs:
         with:
           name: img-pvr-ddk113-arm64
           path: dist/*.zip
+
+      # Copia sin "strip": solo para ubicar la linea exacta de un crash. No va en el APK.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simbolos-arm64
+          path: build-arm64/**/libvulkan_powervr_mesa.so
