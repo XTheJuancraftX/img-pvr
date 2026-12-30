@@ -52,6 +52,9 @@ static inline bool pvr_subpass_has_msaa_input_attachment(
    for (uint32_t i = 0; i < subpass->input_count; i++) {
       const uint32_t attachment = subpass->input_attachments[i].attachment_idx;
 
+      if (attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
       if (pCreateInfo->pAttachments[attachment].samples > 1)
          return true;
    }
@@ -189,6 +192,9 @@ pvr_subpass_load_op_init(struct pvr_device *device,
    assert(subpass->color_count <= PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS);
    for (uint32_t i = 0; i < subpass->color_count; i++) {
       const uint32_t attachment_idx = subpass->color_attachments[i];
+
+      if (attachment_idx == VK_ATTACHMENT_UNUSED)
+         continue;
 
       assert(attachment_idx < pass->attachment_count);
       load_op->clears_loads_state.dest_vk_format[i] =
