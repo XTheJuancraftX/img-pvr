@@ -532,7 +532,6 @@ VkResult pvr_EnumerateInstanceLayerProperties(uint32_t *pPropertyCount,
 
 __attribute__((constructor)) static void pvr_debug_env(void)
 {
-   setenv("PVR_SRV_TRACE_BRIDGES", "1", 1);
    setenv("PVR_I_WANT_A_BROKEN_VULKAN_DRIVER", "1", 1);
    setenv("PVR_T220_ENABLE_RENDER", "1", 1);
 }
